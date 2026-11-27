@@ -3,8 +3,9 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "scheduler.h"
 
-#define TIMER_TICK_MS       10   // Tick timer chu kỳ 10ms
+#define TIMER_TICK_MS       SCH_TICK_MS   // Tick timer chu kỳ 10ms
 #define TIMER_NUM           8    // Số lượng software timer hỗ trợ
 
 // Định danh các timer dùng trong hệ thống

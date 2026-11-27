@@ -199,6 +199,13 @@ void SysTick_Handler(void)
 /* please refer to the startup file (startup_stm32f1xx.s).                    */
 /******************************************************************************/
 
+extern TIM_HandleTypeDef htim2;
+
+void TIM2_IRQHandler(void)
+{
+  HAL_TIM_IRQHandler(&htim2);
+}
+
 /* USER CODE BEGIN 1 */
 
 /* USER CODE END 1 */

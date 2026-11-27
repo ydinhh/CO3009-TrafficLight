@@ -22,6 +22,8 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "global.h"
+#include "scheduler.h"
 
 /* USER CODE END Includes */
 
@@ -32,6 +34,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define DHT20_SAMPLE_TICKS 200U
+#define DHT20_CONVERSION_TICKS 9U
+#define DHT20_MAX_READS 4U
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -45,6 +50,7 @@ I2C_HandleTypeDef hi2c1;
 TIM_HandleTypeDef htim2;
 
 /* USER CODE BEGIN PV */
+static uint8_t dht20_reads_left;
 
 /* USER CODE END PV */
 
@@ -59,6 +65,43 @@ static void MX_I2C1_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+static void schedule_task(void (*task)(void), uint32_t delay, uint32_t period)
+{
+  if (SCH_Add_Task(task, delay, period) == SCH_INVALID_TASK_ID)
+  {
+    Error_Handler();
+  }
+}
+
+static void read_environment(void)
+{
+  DHT20_Status result = DHT20_ReadData(&env_temperature, &env_humidity);
+  if (result == DHT20_BUSY && --dht20_reads_left > 0U)
+  {
+    schedule_task(read_environment, 1U, 0U);
+    return;
+  }
+  dht20_reads_left = 0U;
+  env_data_valid = result == DHT20_OK;
+}
+
+static void start_environment_measurement(void)
+{
+  if (dht20_reads_left != 0U)
+  {
+    return;
+  }
+
+  if (DHT20_StartMeasurement() == DHT20_OK)
+  {
+    dht20_reads_left = DHT20_MAX_READS;
+    schedule_task(read_environment, DHT20_CONVERSION_TICKS, 0U);
+  }
+  else
+  {
+    env_data_valid = false;
+  }
+}
 
 /* USER CODE END 0 */
 
@@ -93,6 +136,29 @@ int main(void)
   MX_TIM2_Init();
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
+  SCH_Init();
+  software_timer_init();
+  traffic_init();
+  traffic_all_red();
+  button_init();
+  LCD_Init(&hi2c1);
+  DHT20_Status sensor_status = DHT20_Init(&hi2c1);
+  global_init();
+
+  schedule_task(timerRun, 1U, 1U);
+  schedule_task(button_reading, 1U, 1U);
+  schedule_task(fsm_traffic_run, 1U, 1U);
+  if (sensor_status == DHT20_OK)
+  {
+    schedule_task(start_environment_measurement, 1U, DHT20_SAMPLE_TICKS);
+  }
+
+  __HAL_TIM_SET_COUNTER(&htim2, 0U);
+  __HAL_TIM_CLEAR_FLAG(&htim2, TIM_FLAG_UPDATE);
+  if (HAL_TIM_Base_Start_IT(&htim2) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
   /* USER CODE END 2 */
 
@@ -103,6 +169,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    SCH_Dispatch_Tasks();
   }
   /* USER CODE END 3 */
 }
@@ -286,6 +353,13 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+  if (htim->Instance == TIM2)
+  {
+    SCH_Update();
+  }
+}
 
 /* USER CODE END 4 */
 
