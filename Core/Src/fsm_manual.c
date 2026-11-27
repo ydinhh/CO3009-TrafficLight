@@ -1,10 +1,10 @@
 #include "fsm_manual.h"
 #include <stdio.h>
 
-#define MANUAL_SAFETY_YELLOW_MS   2000  // Thời gian vàng an toàn trước khi đổi luồng
-#define MANUAL_BLINK_PERIOD_MS    500   // Chu kỳ chớp đèn vàng cảnh báo
+#define MANUAL_BLINK_PERIOD_MS  500   // Chu kỳ chớp đèn vàng cảnh báo
 
 static uint8_t blink_state = 0;
+static uint8_t manual_trans_sec = 0;
 
 static void update_manual_lcd(const char *status_str) {
     LCD_SetCursor(0, 0);
@@ -13,15 +13,95 @@ static void update_manual_lcd(const char *status_str) {
     LCD_Print((char *)status_str);
 }
 
-void fsm_manual_init(void) {
-    /* Mặc định khi vào chế độ bằng tay: Tuyến 1 Đỏ, Tuyến 2 Xanh (hoặc trạng thái an toàn) */
+static uint8_t get_safety_yellow_sec(void) {
+    return (time_yellow > 0) ? time_yellow : 2;
+}
+
+static void update_manual_trans_lcd(void) {
+    char line_buf[17];
+
+    if (current_manual_state == MAN_YELLOW2_TO_GREEN1) {
+        snprintf(line_buf, sizeof(line_buf), "L1:RED  L2:Y %02ds", manual_trans_sec);
+    } else {
+        snprintf(line_buf, sizeof(line_buf), "L1:Y %02ds  L2:RED", manual_trans_sec);
+    }
+    update_manual_lcd(line_buf);
+}
+
+static void enter_manual_red1_green2(void) {
     current_manual_state = MAN_RED1_GREEN2;
     traffic_set(TRAFFIC_LINE_1, RED);
     traffic_set(TRAFFIC_LINE_2, GREEN);
-
-    blink_state = 0;
-    setTimer(TIMER_BLINK, MANUAL_BLINK_PERIOD_MS);
     update_manual_lcd("L1:RED   L2:GRN ");
+}
+
+static void enter_manual_green1_red2(void) {
+    current_manual_state = MAN_GREEN1_RED2;
+    traffic_set(TRAFFIC_LINE_1, GREEN);
+    traffic_set(TRAFFIC_LINE_2, RED);
+    update_manual_lcd("L1:GRN   L2:RED ");
+}
+
+static void enter_manual_yellow_trans(Manual_State trans_state, uint8_t sec) {
+    current_manual_state = trans_state;
+    manual_trans_sec = (sec > 0) ? sec : get_safety_yellow_sec();
+
+    if (trans_state == MAN_YELLOW2_TO_GREEN1) {
+        traffic_set(TRAFFIC_LINE_1, RED);
+        traffic_set(TRAFFIC_LINE_2, YELLOW);
+    } else {
+        traffic_set(TRAFFIC_LINE_1, YELLOW);
+        traffic_set(TRAFFIC_LINE_2, RED);
+    }
+
+    setTimer(TIMER_MANUAL_TRANS, 1000);
+    update_manual_trans_lcd();
+}
+
+static void enter_manual_hazard(void) {
+    current_manual_state = MAN_HAZARD;
+    blink_state = 1;
+    traffic_all_yellow();
+    setTimer(TIMER_BLINK, MANUAL_BLINK_PERIOD_MS);
+    update_manual_lcd("HAZARD BLINK    ");
+}
+
+static void enter_manual_all_red(void) {
+    current_manual_state = MAN_ALL_RED;
+    traffic_all_red();
+    update_manual_lcd("ALL RED (STOP)  ");
+}
+
+void fsm_manual_init(void) {
+    blink_state = 0;
+    manual_trans_sec = 0;
+
+    if (previous_mode == MODE_AUTO) {
+        switch (current_auto_state) {
+            case AUTO_GREEN1_RED2:
+                enter_manual_green1_red2();
+                break;
+
+            case AUTO_YELLOW1_RED2:
+                enter_manual_yellow_trans(MAN_YELLOW1_TO_GREEN2, countdown_line1);
+                break;
+
+            case AUTO_RED1_GREEN2:
+                enter_manual_red1_green2();
+                break;
+
+            case AUTO_RED1_YELLOW2:
+                enter_manual_yellow_trans(MAN_YELLOW2_TO_GREEN1, countdown_line2);
+                break;
+
+            case AUTO_INIT:
+            default:
+                enter_manual_all_red();
+                break;
+        }
+    } else {
+        enter_manual_all_red();
+    }
 }
 
 void fsm_manual_run(void) {
@@ -33,77 +113,54 @@ void fsm_manual_run(void) {
 
     switch (current_manual_state) {
         case MAN_RED1_GREEN2:
-            /* Nút 2: Yêu cầu chuyển quyền ưu tiên sang Tuyến 1 */
             if (button_pressed(1)) {
-                /* KÍCH HOẠT PHA CHUYỂN TIẾP AN TOÀN: Tuyến 2 phải chuyển VÀNG trước */
-                current_manual_state = MAN_YELLOW2_TO_GREEN1;
-                traffic_set(TRAFFIC_LINE_1, RED);
-                traffic_set(TRAFFIC_LINE_2, YELLOW);
-                setTimer(TIMER_MANUAL_TRANS, MANUAL_SAFETY_YELLOW_MS);
-                update_manual_lcd("TRANSITION: L2->Y");
-            }
-            /* Nút 3: Bật chớp vàng cảnh báo */
-            else if (button_pressed(2)) {
-                current_manual_state = MAN_HAZARD;
-                blink_state = 1;
-                traffic_all_yellow();
-                setTimer(TIMER_BLINK, MANUAL_BLINK_PERIOD_MS);
-                update_manual_lcd("HAZARD BLINK    ");
-            }
-            /* Nút 4: Dừng khẩn cấp (Toàn bộ Đỏ) */
-            else if (button_pressed(3)) {
-                current_manual_state = MAN_ALL_RED;
-                traffic_all_red();
-                update_manual_lcd("ALL RED (STOP)  ");
+                enter_manual_yellow_trans(MAN_YELLOW2_TO_GREEN1, get_safety_yellow_sec());
+            } else if (button_pressed(2)) {
+                enter_manual_hazard();
+            } else if (button_pressed(3)) {
+                enter_manual_all_red();
             }
             break;
 
         case MAN_YELLOW2_TO_GREEN1:
-            /* Đợi hết thời gian Vàng an toàn của Tuyến 2 rồi mới cho Tuyến 1 Xanh */
-            if (isTimerExpired(TIMER_MANUAL_TRANS)) {
-                current_manual_state = MAN_GREEN1_RED2;
-                traffic_set(TRAFFIC_LINE_1, GREEN);
-                traffic_set(TRAFFIC_LINE_2, RED);
-                update_manual_lcd("L1:GRN   L2:RED ");
+            if (button_pressed(3)) {
+                enter_manual_all_red();
+            } else if (isTimerExpired(TIMER_MANUAL_TRANS)) {
+                if (manual_trans_sec > 0) manual_trans_sec--;
+                if (manual_trans_sec == 0) {
+                    enter_manual_green1_red2();
+                } else {
+                    setTimer(TIMER_MANUAL_TRANS, 1000);
+                    update_manual_trans_lcd();
+                }
             }
             break;
 
         case MAN_GREEN1_RED2:
-            /* Nút 2: Yêu cầu chuyển quyền ưu tiên sang Tuyến 2 */
             if (button_pressed(1)) {
-                /* KÍCH HOẠT PHA CHUYỂN TIẾP AN TOÀN: Tuyến 1 phải chuyển VÀNG trước */
-                current_manual_state = MAN_YELLOW1_TO_GREEN2;
-                traffic_set(TRAFFIC_LINE_1, YELLOW);
-                traffic_set(TRAFFIC_LINE_2, RED);
-                setTimer(TIMER_MANUAL_TRANS, MANUAL_SAFETY_YELLOW_MS);
-                update_manual_lcd("TRANSITION: L1->Y");
-            }
-            else if (button_pressed(2)) {
-                current_manual_state = MAN_HAZARD;
-                blink_state = 1;
-                traffic_all_yellow();
-                setTimer(TIMER_BLINK, MANUAL_BLINK_PERIOD_MS);
-                update_manual_lcd("HAZARD BLINK    ");
-            }
-            else if (button_pressed(3)) {
-                current_manual_state = MAN_ALL_RED;
-                traffic_all_red();
-                update_manual_lcd("ALL RED (STOP)  ");
+                enter_manual_yellow_trans(MAN_YELLOW1_TO_GREEN2, get_safety_yellow_sec());
+            } else if (button_pressed(2)) {
+                enter_manual_hazard();
+            } else if (button_pressed(3)) {
+                enter_manual_all_red();
             }
             break;
 
         case MAN_YELLOW1_TO_GREEN2:
-            /* Đợi hết thời gian Vàng an toàn của Tuyến 1 rồi mới cho Tuyến 2 Xanh */
-            if (isTimerExpired(TIMER_MANUAL_TRANS)) {
-                current_manual_state = MAN_RED1_GREEN2;
-                traffic_set(TRAFFIC_LINE_1, RED);
-                traffic_set(TRAFFIC_LINE_2, GREEN);
-                update_manual_lcd("L1:RED   L2:GRN ");
+            if (button_pressed(3)) {
+                enter_manual_all_red();
+            } else if (isTimerExpired(TIMER_MANUAL_TRANS)) {
+                if (manual_trans_sec > 0) manual_trans_sec--;
+                if (manual_trans_sec == 0) {
+                    enter_manual_red1_green2();
+                } else {
+                    setTimer(TIMER_MANUAL_TRANS, 1000);
+                    update_manual_trans_lcd();
+                }
             }
             break;
 
         case MAN_HAZARD:
-            /* Nhấp nháy đèn Vàng ở cả 2 tuyến */
             if (isTimerExpired(TIMER_BLINK)) {
                 setTimer(TIMER_BLINK, MANUAL_BLINK_PERIOD_MS);
                 blink_state = !blink_state;
@@ -113,34 +170,18 @@ void fsm_manual_run(void) {
                     traffic_all_off();
                 }
             }
-            /* Nút 2: Thoát khỏi chế độ cảnh báo, về luồng bình thường */
             if (button_pressed(1)) {
-                current_manual_state = MAN_RED1_GREEN2;
-                traffic_set(TRAFFIC_LINE_1, RED);
-                traffic_set(TRAFFIC_LINE_2, GREEN);
-                update_manual_lcd("L1:RED   L2:GRN ");
+                enter_manual_red1_green2();
             } else if (button_pressed(3)) {
-                current_manual_state = MAN_ALL_RED;
-                traffic_all_red();
-                update_manual_lcd("ALL RED (STOP)  ");
+                enter_manual_all_red();
             }
             break;
 
         case MAN_ALL_RED:
-            /* Giữ cả 2 tuyến cùng Đỏ */
-            traffic_all_red();
-            /* Nút 2: Thoát dừng khẩn cấp */
             if (button_pressed(1)) {
-                current_manual_state = MAN_RED1_GREEN2;
-                traffic_set(TRAFFIC_LINE_1, RED);
-                traffic_set(TRAFFIC_LINE_2, GREEN);
-                update_manual_lcd("L1:RED   L2:GRN ");
+                enter_manual_red1_green2();
             } else if (button_pressed(2)) {
-                current_manual_state = MAN_HAZARD;
-                blink_state = 1;
-                traffic_all_yellow();
-                setTimer(TIMER_BLINK, MANUAL_BLINK_PERIOD_MS);
-                update_manual_lcd("HAZARD BLINK    ");
+                enter_manual_hazard();
             }
             break;
 
