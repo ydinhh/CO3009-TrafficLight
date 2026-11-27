@@ -1,38 +1,50 @@
 #include "software_timer.h"
 
-static uint32_t timer_counter[TIMER_NUM] = {0};
-static uint8_t  timer_flag[TIMER_NUM] = {0};
+static uint64_t deadline[TIMER_NUM];
+static bool active[TIMER_NUM];
+static bool expired[TIMER_NUM];
 
-void software_timer_init(void) {
-    for (uint8_t i = 0; i < TIMER_NUM; i++) {
-        timer_counter[i] = 0;
-        timer_flag[i] = 0;
+void software_timer_init(void)
+{
+    for (uint8_t i = 0; i < TIMER_NUM; ++i) {
+        active[i] = false;
+        expired[i] = false;
     }
 }
 
-void setTimer(uint8_t index, uint32_t duration_ms) {
-    if (index >= TIMER_NUM) return;
-    timer_counter[index] = duration_ms / TIMER_TICK_MS;
-    timer_flag[index] = 0;
-}
-
-bool isTimerExpired(uint8_t index) {
-    if (index >= TIMER_NUM) return false;
-    if (timer_flag[index] == 1) {
-        timer_flag[index] = 0; // Tự động xóa cờ sau khi đọc
-        return true;
+void setTimer(uint8_t index, uint32_t duration_ms)
+{
+    if (index >= TIMER_NUM) {
+        return;
     }
-    return false;
+
+    /* The FSM uses zero to cancel the timer and clear a pending timeout. */
+    expired[index] = false;
+    active[index] = duration_ms != 0U;
+    if (active[index]) {
+        uint64_t ticks = ((uint64_t)duration_ms + TIMER_TICK_MS - 1U) / TIMER_TICK_MS;
+        deadline[index] = SCH_Now() + ticks;
+    }
 }
 
-// Hàm này được gọi định kỳ mỗi 10ms (từ ngắt TIM2 hoặc từ Scheduler)
-void timerRun(void) {
-    for (uint8_t i = 0; i < TIMER_NUM; i++) {
-        if (timer_counter[i] > 0) {
-            timer_counter[i]--;
-            if (timer_counter[i] == 0) {
-                timer_flag[i] = 1;
-            }
+bool isTimerExpired(uint8_t index)
+{
+    if (index >= TIMER_NUM) {
+        return false;
+    }
+
+    bool was_expired = expired[index];
+    expired[index] = false;
+    return was_expired;
+}
+
+void timerRun(void)
+{
+    uint64_t now = SCH_Now();
+    for (uint8_t i = 0; i < TIMER_NUM; ++i) {
+        if (active[i] && now >= deadline[i]) {
+            active[i] = false;
+            expired[i] = true;
         }
     }
 }
