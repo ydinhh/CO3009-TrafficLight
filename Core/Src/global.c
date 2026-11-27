@@ -5,6 +5,7 @@
 
 /* Khởi tạo giá trị mặc định cho biến toàn cục */
 System_Mode current_mode = MODE_AUTO;
+System_Mode previous_mode = MODE_AUTO;
 Auto_State current_auto_state = AUTO_INIT;
 Manual_State current_manual_state = MAN_INIT;
 Tuning_State current_tuning_state = TUNE_INIT;
@@ -27,6 +28,7 @@ bool env_data_valid = false;
 
 void global_init(void) {
     current_mode = MODE_AUTO;
+    previous_mode = MODE_AUTO;
     current_auto_state = AUTO_INIT;
     current_manual_state = MAN_INIT;
     current_tuning_state = TUNE_INIT;
@@ -61,6 +63,14 @@ bool validate_tuning_times(uint8_t r, uint8_t g, uint8_t y) {
 void mode_switch(System_Mode new_mode) {
     if (current_mode == new_mode) return;
 
+    setTimer(TIMER_AUTO_FSM, 0);
+    setTimer(TIMER_COUNTDOWN, 0);
+    setTimer(TIMER_BLINK, 0);
+    setTimer(TIMER_LCD_REFRESH, 0);
+    setTimer(TIMER_MANUAL_TRANS, 0);
+    setTimer(TIMER_TUNING_MSG, 0);
+
+    previous_mode = current_mode;
     current_mode = new_mode;
     LCD_Clear();
 

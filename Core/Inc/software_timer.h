@@ -14,6 +14,7 @@
 #define TIMER_LCD_REFRESH   3    // Timer làm tươi màn hình LCD
 #define TIMER_MANUAL_TRANS  4    // Timer chuyển tiếp an toàn chế độ bằng tay
 #define TIMER_DHT20_READ    5    // Timer định kỳ đọc cảm biến DHT20 (2s)
+#define TIMER_TUNING_MSG    6    // Timer giữ thông báo lỗi/lưu ở chế độ tuning
 
 void software_timer_init(void);
 void setTimer(uint8_t index, uint32_t duration_ms);

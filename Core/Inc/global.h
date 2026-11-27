@@ -42,11 +42,13 @@ typedef enum {
     TUNE_RED,
     TUNE_GREEN,
     TUNE_YELLOW,
-    TUNE_ERROR
+    TUNE_ERROR,
+    TUNE_SAVED
 } Tuning_State;
 
 /* Khai báo biến toàn cục */
 extern System_Mode current_mode;
+extern System_Mode previous_mode;
 extern Auto_State current_auto_state;
 extern Manual_State current_manual_state;
 extern Tuning_State current_tuning_state;
