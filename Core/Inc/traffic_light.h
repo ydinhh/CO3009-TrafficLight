@@ -5,14 +5,14 @@
 #include <stdint.h>
 
 // Bảng mã GPIO cần xác nhận lại sau khi test board
-#define RED_A       0
-#define RED_B       0
+#define RED_A       1
+#define RED_B       1
 
-#define GREEN_A     0
+#define GREEN_A     1
 #define GREEN_B     0
 
 #define YELLOW_A    0
-#define YELLOW_B    0
+#define YELLOW_B    1
 
 #define OFF_A       0
 #define OFF_B       0

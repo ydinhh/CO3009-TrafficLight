@@ -5,7 +5,7 @@ static GPIO_PinState debounce2[BUTTONS_NUM];
 static GPIO_PinState Buffer[BUTTONS_NUM];
 static GPIO_PinState preBuffer[BUTTONS_NUM];
 
-uint8_t pressed = -1;
+static uint8_t pressed = UINT8_MAX;
 
 // Đọc trạng thái thực tế của từng nút
 static GPIO_PinState read_raw_button(uint8_t index){
@@ -20,13 +20,14 @@ static GPIO_PinState read_raw_button(uint8_t index){
 
 // Cập nhật trạng thái nút và chống dội phím
 void button_reading(void){
+	pressed = UINT8_MAX;
 	for(uint8_t i = 0; i < BUTTONS_NUM; i ++){
 		debounce2[i] = debounce1[i];
 		debounce1[i] = read_raw_button(i);
 		if(debounce1[i] == debounce2[i]) Buffer[i] = debounce1[i];
 
 		// Cập nhật pressed nút vừa được nhấn
-		if (preBuffer[i] == GPIO_PIN_RESET &&
+		if (pressed == UINT8_MAX && preBuffer[i] == GPIO_PIN_SET &&
 				Buffer[i] == GPIO_PIN_RESET) pressed = i;
 		preBuffer[i] = Buffer[i];
 	}
@@ -34,9 +35,10 @@ void button_reading(void){
 
 // Khởi tạo trạng thái ban đầu
 void button_init(void){
-	pressed = -1;
+	pressed = UINT8_MAX;
     for (uint8_t i = 0; i < BUTTONS_NUM; i++) {
         Buffer[i] = GPIO_PIN_SET;
+        preBuffer[i] = GPIO_PIN_SET;
         debounce1[i] = GPIO_PIN_SET;
         debounce2[i] = GPIO_PIN_SET;
     }
