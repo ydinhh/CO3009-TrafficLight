@@ -7,10 +7,8 @@ static uint8_t blink_state = 0;
 static uint8_t manual_trans_sec = 0;
 
 static void update_manual_lcd(const char *status_str) {
-    LCD_SetCursor(0, 0);
-    LCD_Print("MODE: MANUAL    ");
-    LCD_SetCursor(1, 0);
-    LCD_Print((char *)status_str);
+    LCD_SetLine(0, "MODE: MANUAL");
+    LCD_SetLine(1, status_str);
 }
 
 static uint8_t get_safety_yellow_sec(void) {
@@ -37,8 +35,8 @@ static void enter_manual_red1_green2(void) {
 
 static void enter_manual_green1_red2(void) {
     current_manual_state = MAN_GREEN1_RED2;
-    traffic_set(TRAFFIC_LINE_1, GREEN);
     traffic_set(TRAFFIC_LINE_2, RED);
+    traffic_set(TRAFFIC_LINE_1, GREEN);
     update_manual_lcd("L1:GRN   L2:RED ");
 }
 

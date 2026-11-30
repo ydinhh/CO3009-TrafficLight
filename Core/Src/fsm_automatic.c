@@ -14,20 +14,18 @@ static int clamp_tenths(float val) {
 static void update_auto_lcd(char color1, char color2) {
     char line_buf[17];
 
-    LCD_SetCursor(0, 0);
     snprintf(line_buf, sizeof(line_buf), "AUTO 1:%c%02d 2:%c%02d",
              color1, countdown_line1, color2, countdown_line2);
-    LCD_Print(line_buf);
+    LCD_SetLine(0, line_buf);
 
-    LCD_SetCursor(1, 0);
     if (env_data_valid) {
         int t10 = clamp_tenths(env_temperature);
         int h10 = clamp_tenths(env_humidity);
-        snprintf(line_buf, sizeof(line_buf), "T:%2d.%1dC  H:%2d.%1d%%",
+        snprintf(line_buf, sizeof(line_buf), "T:%2d.%1dC H:%2d.%1d%%",
                  t10 / 10, t10 % 10, h10 / 10, h10 % 10);
-        LCD_Print(line_buf);
+        LCD_SetLine(1, line_buf);
     } else {
-        LCD_Print("T:--.-C  H:--.-%");
+        LCD_SetLine(1, "T:--.-C H:--.-%");
     }
 }
 
@@ -82,12 +80,6 @@ void fsm_automatic_run(void) {
         return;
     }
 
-    /* Nút 2: Chuyển nhanh sang chế độ chỉnh thời gian (TUNING) */
-    if (button_pressed(1)) {
-        mode_switch(MODE_TUNING);
-        return;
-    }
-
     /* Một timer 1s duy nhất đồng bộ cả đếm ngược lẫn chuyển pha */
     if (isTimerExpired(TIMER_AUTO_FSM)) {
         setTimer(TIMER_AUTO_FSM, 1000);
@@ -114,8 +106,8 @@ void fsm_automatic_run(void) {
             case AUTO_RED1_YELLOW2:
                 if (countdown_line2 == 0) {
                     current_auto_state = AUTO_GREEN1_RED2;
-                    traffic_set(TRAFFIC_LINE_1, GREEN);
                     traffic_set(TRAFFIC_LINE_2, RED);
+                    traffic_set(TRAFFIC_LINE_1, GREEN);
                     countdown_line1 = time_green;
                     countdown_line2 = time_red;
                 }

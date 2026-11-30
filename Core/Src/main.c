@@ -136,6 +136,7 @@ int main(void)
   MX_TIM2_Init();
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
+
   SCH_Init();
   software_timer_init();
   traffic_init();
@@ -148,6 +149,7 @@ int main(void)
   schedule_task(timerRun, 1U, 1U);
   schedule_task(button_reading, 1U, 1U);
   schedule_task(fsm_traffic_run, 1U, 1U);
+  schedule_task(LCD_Service, 1U, 1U);
   if (sensor_status == DHT20_OK)
   {
     schedule_task(start_environment_measurement, 1U, DHT20_SAMPLE_TICKS);

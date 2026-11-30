@@ -1,170 +1,135 @@
 #include "fsm_tuning.h"
 #include <stdio.h>
 
-#define TUNING_BLINK_PERIOD_MS    250   // Tần số chớp đèn báo hiệu màu đang chỉnh
-#define ERROR_DISPLAY_DURATION_MS 2000  // Thời gian hiển thị cảnh báo lỗi cấu hình
-#define SAVED_DISPLAY_DURATION_MS 1500  // Thời gian hiển thị thông báo đã lưu
+#define TUNING_BLINK_MS 250U
+#define ERROR_DISPLAY_MS 2000U
+#define SAVED_DISPLAY_MS 1500U
+#define MIN_TIME_SECONDS 1U
+#define MAX_TIME_SECONDS 99U
 
-static uint8_t tune_blink = 0;
+static bool preview_on;
 
-static void update_tuning_lcd(const char *color_name, uint8_t value) {
-    char line_buf[17];
-
-    LCD_SetCursor(0, 0);
-    snprintf(line_buf, sizeof(line_buf), "TUNE %-6s %02ds ", color_name, value);
-    LCD_Print(line_buf);
-
-    LCD_SetCursor(1, 0);
-    snprintf(line_buf, sizeof(line_buf), "R:%02d G:%02d Y:%02d  ",
-             temp_red, temp_green, temp_yellow);
-    LCD_Print(line_buf);
+static void show_times(uint8_t red, uint8_t green, uint8_t yellow)
+{
+    char line[17];
+    snprintf(line, sizeof line, "R:%02u G:%02u Y:%02u",
+             (unsigned)red, (unsigned)green, (unsigned)yellow);
+    LCD_SetLine(1, line);
 }
 
-static void show_error_lcd(void) {
-    char line_buf[17];
-
-    LCD_SetCursor(0, 0);
-    LCD_Print("ERR: R != G + Y!");
-
-    LCD_SetCursor(1, 0);
-    snprintf(line_buf, sizeof(line_buf), "R:%02d G:%02d Y:%02d  ",
-             temp_red, temp_green, temp_yellow);
-    LCD_Print(line_buf);
+static void show_selection(const char *color, uint8_t seconds)
+{
+    char line[17];
+    snprintf(line, sizeof line, "TUNE %-6s %02us", color, (unsigned)seconds);
+    LCD_SetLine(0, line);
+    show_times(temp_red, temp_green, temp_yellow);
 }
 
-static void show_saved_lcd(void) {
-    char line_buf[17];
-
-    LCD_SetCursor(0, 0);
-    LCD_Print("CONFIG SAVED OK!");
-
-    LCD_SetCursor(1, 0);
-    snprintf(line_buf, sizeof(line_buf), "R:%02d G:%02d Y:%02d  ",
-             time_red, time_green, time_yellow);
-    LCD_Print(line_buf);
-}
-
-static void attempt_save_tuning(void) {
-    if (validate_tuning_times(temp_red, temp_green, temp_yellow)) {
-        time_red = temp_red;
-        time_green = temp_green;
-        time_yellow = temp_yellow;
-        current_tuning_state = TUNE_SAVED;
+static void update_preview(void)
+{
+    if (current_tuning_state == TUNE_GREEN) {
+        traffic_set(TRAFFIC_LINE_2, RED);
+        traffic_set(TRAFFIC_LINE_1, preview_on ? GREEN : OFF);
+    } else if (!preview_on) {
+        traffic_all_off();
+    } else if (current_tuning_state == TUNE_RED) {
         traffic_all_red();
-        show_saved_lcd();
-        setTimer(TIMER_TUNING_MSG, SAVED_DISPLAY_DURATION_MS);
     } else {
-        current_tuning_state = TUNE_ERROR;
-        traffic_all_red();
-        show_error_lcd();
-        setTimer(TIMER_TUNING_MSG, ERROR_DISPLAY_DURATION_MS);
+        traffic_all_yellow();
     }
 }
 
-void fsm_tuning_init(void) {
-    current_tuning_state = TUNE_RED;
+static void select_color(Tuning_State state)
+{
+    current_tuning_state = state;
+    preview_on = true;
+    update_preview();
+    setTimer(TIMER_BLINK, TUNING_BLINK_MS);
+}
+
+static void save_times(void)
+{
+    traffic_all_red();
+    setTimer(TIMER_BLINK, 0);
+    if (!validate_tuning_times(temp_red, temp_green, temp_yellow)) {
+        current_tuning_state = TUNE_ERROR;
+        LCD_SetLine(0, "ERR: R != G + Y!");
+        show_times(temp_red, temp_green, temp_yellow);
+        setTimer(TIMER_TUNING_MSG, ERROR_DISPLAY_MS);
+        return;
+    }
+
+    time_red = temp_red;
+    time_green = temp_green;
+    time_yellow = temp_yellow;
+    current_tuning_state = TUNE_SAVED;
+    LCD_SetLine(0, "CONFIG SAVED OK!");
+    show_times(time_red, time_green, time_yellow);
+    setTimer(TIMER_TUNING_MSG, SAVED_DISPLAY_MS);
+}
+
+void fsm_tuning_init(void)
+{
     temp_red = time_red;
     temp_green = time_green;
     temp_yellow = time_yellow;
-
-    tune_blink = 0;
-    setTimer(TIMER_BLINK, TUNING_BLINK_PERIOD_MS);
-    update_tuning_lcd("RED", temp_red);
+    select_color(TUNE_RED);
+    show_selection("RED", temp_red);
 }
 
-void fsm_tuning_run(void) {
-    /* Nhấp nháy màu đèn tương ứng đang chỉnh */
-    if ((current_tuning_state == TUNE_RED ||
-         current_tuning_state == TUNE_GREEN ||
-         current_tuning_state == TUNE_YELLOW) &&
-        isTimerExpired(TIMER_BLINK)) {
-        setTimer(TIMER_BLINK, TUNING_BLINK_PERIOD_MS);
-        tune_blink = !tune_blink;
+void fsm_tuning_run(void)
+{
+    if (current_tuning_state == TUNE_ERROR) {
+        if (isTimerExpired(TIMER_TUNING_MSG)) {
+            select_color(TUNE_RED);
+            show_selection("RED", temp_red);
+        }
+        return;
+    }
 
-        if (tune_blink) {
-            switch (current_tuning_state) {
-                case TUNE_RED:
-                    traffic_all_red();
-                    break;
-                case TUNE_GREEN:
-                    traffic_all_green();
-                    break;
-                case TUNE_YELLOW:
-                    traffic_all_yellow();
-                    break;
-                default:
-                    traffic_all_off();
-                    break;
-            }
-        } else {
-            traffic_all_off();
+    if (current_tuning_state == TUNE_SAVED) {
+        if (isTimerExpired(TIMER_TUNING_MSG)) {
+            mode_switch(MODE_AUTO);
+        }
+        return;
+    }
+
+    if (button_pressed(0)) {
+        save_times();
+        return;
+    }
+
+    bool selection_changed = button_pressed(1);
+    if (selection_changed) {
+        switch (current_tuning_state) {
+            case TUNE_RED: select_color(TUNE_YELLOW); break;
+            case TUNE_YELLOW: select_color(TUNE_GREEN); break;
+            default: select_color(TUNE_RED); break;
         }
     }
 
+    if (isTimerExpired(TIMER_BLINK)) {
+        preview_on = !preview_on;
+        update_preview();
+        setTimer(TIMER_BLINK, TUNING_BLINK_MS);
+    }
+
+    uint8_t *seconds;
+    const char *color;
     switch (current_tuning_state) {
-        case TUNE_RED:
-            if (button_pressed(0)) {
-                current_tuning_state = TUNE_GREEN;
-                update_tuning_lcd("GREEN", temp_green);
-            } else if (button_pressed(1)) {
-                if (temp_red < 99) temp_red++;
-                update_tuning_lcd("RED", temp_red);
-            } else if (button_pressed(2)) {
-                if (temp_red > 1) temp_red--;
-                update_tuning_lcd("RED", temp_red);
-            } else if (button_pressed(3)) {
-                attempt_save_tuning();
-            }
-            break;
+        case TUNE_RED: seconds = &temp_red; color = "RED"; break;
+        case TUNE_YELLOW: seconds = &temp_yellow; color = "YELLOW"; break;
+        case TUNE_GREEN: seconds = &temp_green; color = "GREEN"; break;
+        default: fsm_tuning_init(); return;
+    }
 
-        case TUNE_GREEN:
-            if (button_pressed(0)) {
-                current_tuning_state = TUNE_YELLOW;
-                update_tuning_lcd("YELLOW", temp_yellow);
-            } else if (button_pressed(1)) {
-                if (temp_green < 99) temp_green++;
-                update_tuning_lcd("GREEN", temp_green);
-            } else if (button_pressed(2)) {
-                if (temp_green > 1) temp_green--;
-                update_tuning_lcd("GREEN", temp_green);
-            } else if (button_pressed(3)) {
-                attempt_save_tuning();
-            }
-            break;
-
-        case TUNE_YELLOW:
-            if (button_pressed(0)) {
-                mode_switch(MODE_AUTO);
-                return;
-            } else if (button_pressed(1)) {
-                if (temp_yellow < 99) temp_yellow++;
-                update_tuning_lcd("YELLOW", temp_yellow);
-            } else if (button_pressed(2)) {
-                if (temp_yellow > 1) temp_yellow--;
-                update_tuning_lcd("YELLOW", temp_yellow);
-            } else if (button_pressed(3)) {
-                attempt_save_tuning();
-            }
-            break;
-
-        case TUNE_ERROR:
-            if (isTimerExpired(TIMER_TUNING_MSG)) {
-                current_tuning_state = TUNE_RED;
-                tune_blink = 0;
-                setTimer(TIMER_BLINK, TUNING_BLINK_PERIOD_MS);
-                update_tuning_lcd("RED", temp_red);
-            }
-            break;
-
-        case TUNE_SAVED:
-            if (isTimerExpired(TIMER_TUNING_MSG)) {
-                mode_switch(MODE_AUTO);
-                return;
-            }
-            break;
-
-        default:
-            fsm_tuning_init();
-            break;
+    uint8_t previous_seconds = *seconds;
+    if (button_pressed(2) && *seconds < MAX_TIME_SECONDS) {
+        ++*seconds;
+    } else if (button_pressed(3) && *seconds > MIN_TIME_SECONDS) {
+        --*seconds;
+    }
+    if (selection_changed || *seconds != previous_seconds) {
+        show_selection(color, *seconds);
     }
 }

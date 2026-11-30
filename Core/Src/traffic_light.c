@@ -1,25 +1,23 @@
 
 #include "traffic_light.h"
 
-// Xuất tín hiệu GPIO
-static void traffic_write(Traffic_Line line, uint8_t signal_a, uint8_t signal_b){
-    if (line == TRAFFIC_LINE_1){
-        HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin,
-                          signal_a ? GPIO_PIN_SET : GPIO_PIN_RESET);
-        HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin,
-                          signal_b ? GPIO_PIN_SET : GPIO_PIN_RESET);
-    }
-    else if (line == TRAFFIC_LINE_2){
-        HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin,
-                          signal_a ? GPIO_PIN_SET : GPIO_PIN_RESET);
-
-        HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin,
-                          signal_b ? GPIO_PIN_SET : GPIO_PIN_RESET);
-    }
+/* Both signals of each module are on GPIOB. Change them in one write
+ * to avoid showing a third color while moving between two encodings. */
+static void traffic_write(Traffic_Line line, uint8_t signal_a, uint8_t signal_b)
+{
+    uint32_t pin_a = line == TRAFFIC_LINE_1 ? TL1_A_Pin : TL2_A_Pin;
+    uint32_t pin_b = line == TRAFFIC_LINE_1 ? TL1_B_Pin : TL2_B_Pin;
+    uint32_t set = (signal_a ? pin_a : 0U) | (signal_b ? pin_b : 0U);
+    uint32_t reset = (pin_a | pin_b) & ~set;
+    GPIOB->BSRR = set | (reset << 16U);
 }
 
 // Đặt trạng thái đèn
 void traffic_set(Traffic_Line line, Traffic_State state){
+    if (line != TRAFFIC_LINE_1 && line != TRAFFIC_LINE_2) {
+        return;
+    }
+
     uint8_t signal_a;
     uint8_t signal_b;
 
